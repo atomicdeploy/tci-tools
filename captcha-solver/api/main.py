@@ -20,6 +20,7 @@ import os
 import sys
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +32,39 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from solver.recognize import CaptchaSolver, SolveResult
 from solver.model import to_persian, from_persian_arabic
+
+# ─── URL allowlist ────────────────────────────────────────────────────────
+# Set CAPTCHA_ALLOWED_HOSTS to a comma-separated list of hostnames that
+# /solve/url is permitted to fetch from.  Empty = allow all (default for
+# fully-internal deployments with no external network access).
+_ALLOWED_HOSTS_RAW = os.environ.get("CAPTCHA_ALLOWED_HOSTS", "")
+ALLOWED_HOSTS: frozenset[str] = (
+    frozenset(h.strip() for h in _ALLOWED_HOSTS_RAW.split(",") if h.strip())
+    if _ALLOWED_HOSTS_RAW
+    else frozenset()   # empty = unrestricted (trust the internal network)
+)
+ALLOWED_SCHEMES = frozenset({"http", "https"})
+
+
+def _validate_url(url: str) -> None:
+    """Raise HTTPException 422 if the URL is not safe to fetch."""
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        raise HTTPException(status_code=422, detail="Malformed URL")
+    if parsed.scheme not in ALLOWED_SCHEMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"URL scheme '{parsed.scheme}' not allowed; use http or https",
+        )
+    if ALLOWED_HOSTS and parsed.hostname not in ALLOWED_HOSTS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Host '{parsed.hostname}' is not in the allowed-hosts list. "
+                "Set CAPTCHA_ALLOWED_HOSTS env var to permit it."
+            ),
+        )
 
 app = FastAPI(
     title="TCI Captcha Solver",
@@ -161,7 +195,10 @@ async def solve_from_url(request: SolveUrlRequest):
     """Fetch a captcha from URL and solve it.
 
     Supports HTTP/HTTPS proxies and SOCKS5 proxies.
+    Only http:// and https:// URLs are accepted. Optionally restrict
+    permitted hosts via the CAPTCHA_ALLOWED_HOSTS environment variable.
     """
+    _validate_url(request.url)
     try:
         result = get_solver().solve_from_url(
             request.url,

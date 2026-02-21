@@ -215,6 +215,7 @@ class CaptchaSolver:
         proxy: Optional[str] = None,
         session=None,
         n_digits: Optional[int] = None,
+        verify_ssl: Union[bool, str] = True,
     ) -> SolveResult:
         """Fetch and solve a captcha from a URL.
 
@@ -223,11 +224,25 @@ class CaptchaSolver:
             proxy: Optional proxy URL (e.g. 'socks5://127.0.0.1:1081').
             session: Optional requests.Session to reuse.
             n_digits: Expected number of digits.
+            verify_ssl: Passed directly to requests' ``verify`` parameter.
+                        ``True`` (default) uses the system CA bundle.
+                        Pass a path string for a custom CA bundle.
+                        ``False`` disables verification — only use this when
+                        the server has a self-signed cert on a fully trusted
+                        internal network with no external access.
 
         Returns:
             SolveResult with recognized digits.
         """
         import requests
+        from urllib.parse import urlparse
+
+        # Restrict to safe URL schemes to prevent SSRF via file://, ftp://, etc.
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https"):
+            raise ValueError(
+                f"Unsafe URL scheme '{parsed.scheme}'; only http and https are allowed."
+            )
 
         proxies = None
         if proxy:
@@ -236,7 +251,7 @@ class CaptchaSolver:
         if session is None:
             session = requests.Session()
 
-        resp = session.get(url, proxies=proxies, verify=False, timeout=15)
+        resp = session.get(url, proxies=proxies, verify=verify_ssl, timeout=15)
         resp.raise_for_status()
 
         return self.solve(resp.content, n_digits=n_digits)

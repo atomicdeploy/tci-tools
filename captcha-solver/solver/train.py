@@ -208,27 +208,30 @@ def train(
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Load full dataset
-    full_dataset = CaptchaDataset(
+    # Build two separate dataset objects (same files, different augment flag)
+    # so that train and val Subsets each reference the right underlying dataset.
+    train_full = CaptchaDataset(
         data_dir / "images",
         data_dir / "labels.csv",
         augment=True,
     )
-    print(f"Total samples: {len(full_dataset)}")
-
-    # Split into train/val
-    n_val = max(1, int(len(full_dataset) * val_split))
-    n_train = len(full_dataset) - n_val
-    train_dataset, val_dataset = torch.utils.data.random_split(
-        full_dataset, [n_train, n_val],
-        generator=torch.Generator().manual_seed(42),
-    )
-    # Disable augmentation for val
-    val_dataset.dataset = CaptchaDataset(
+    val_full = CaptchaDataset(
         data_dir / "images",
         data_dir / "labels.csv",
         augment=False,
     )
+    print(f"Total samples: {len(train_full)}")
+
+    # Deterministic index split
+    n_val = max(1, int(len(train_full) * val_split))
+    n_train = len(train_full) - n_val
+    gen = torch.Generator().manual_seed(42)
+    all_indices = torch.randperm(len(train_full), generator=gen).tolist()
+    train_indices = all_indices[:n_train]
+    val_indices = all_indices[n_train:]
+
+    train_dataset = torch.utils.data.Subset(train_full, train_indices)
+    val_dataset = torch.utils.data.Subset(val_full, val_indices)
 
     train_loader = DataLoader(
         train_dataset,

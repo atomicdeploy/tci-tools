@@ -62,7 +62,7 @@ def load_templates(template_dir: str | Path = TEMPLATE_DIR) -> dict[str, list[np
         digit_dir = template_dir / digit_char
         if not digit_dir.exists():
             continue
-        for img_file in sorted(digit_dir.glob("*.png")) | digit_dir.glob("*.jpg"):
+        for img_file in sorted(list(digit_dir.glob("*.png")) + list(digit_dir.glob("*.jpg"))):
             try:
                 img = cv2.imread(str(img_file), cv2.IMREAD_GRAYSCALE)
                 if img is not None:
