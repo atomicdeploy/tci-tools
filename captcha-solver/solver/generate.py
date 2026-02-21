@@ -34,6 +34,17 @@ SYSTEM_FONT_PATHS = [
     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
 ]
 
+# Morvarid font — bundled in data/fonts/
+MORVARID_FONT_PATH = FONT_DIR / "bmorvarid.ttf"
+
+# Known fixed font sizes (measured from real TCI captcha images).
+# When one of these fonts is selected, the specified pt size is used directly
+# instead of auto-sizing.  All digits in each image therefore appear at the
+# same size and position, matching the real captcha server behaviour.
+KNOWN_FONT_SIZES: dict[str, int] = {
+    "bmorvarid.ttf": 64,
+}
+
 # Background color range (white-ish)
 BG_COLOR_RANGE = (245, 255)
 # Text color: dark blue range
@@ -125,7 +136,10 @@ def generate_captcha(
     Args:
         digits: Digit string to render. If None, generates 5-7 random digits.
         font_path: Path to font file. If None, picks a random available font.
-        font_size: Font size in pixels. If None, auto-sizes to fill the image.
+        font_size: Font size in pixels.  If None, uses the known fixed size
+            for the chosen font (from ``KNOWN_FONT_SIZES``), or falls back to
+            auto-sizing so that the text fills ~85% of the image width.
+            Passing an explicit value always overrides both defaults.
         add_noise: Whether to add noise dots and lines.
         n_dots: Number of noise dots.
         n_lines: Number of noise lines.
@@ -150,26 +164,34 @@ def generate_captcha(
     # Persian digit string to render
     persian_text = "".join(PERSIAN_DIGITS[int(d)] for d in digits)
 
-    # Auto-size font to fill roughly 80% of the image width
+    # Resolve font size: explicit arg > known fixed size > auto-size
     if font_size is None:
-        target_width = int(CAPTCHA_WIDTH * 0.85)
-        # Binary search for font size
-        lo, hi = 20, 80
-        while lo < hi - 1:
-            mid = (lo + hi) // 2
-            try:
-                font = ImageFont.truetype(font_path, mid)
-            except Exception:
-                font = ImageFont.load_default()
-            img_tmp = Image.new("RGB", (CAPTCHA_WIDTH, CAPTCHA_HEIGHT))
-            draw_tmp = ImageDraw.Draw(img_tmp)
-            bbox = draw_tmp.textbbox((0, 0), persian_text, font=font)
-            tw = bbox[2] - bbox[0]
-            if tw < target_width:
-                lo = mid
-            else:
-                hi = mid
-        font_size = lo
+        font_basename = Path(font_path).name
+        if font_basename in KNOWN_FONT_SIZES:
+            # Use the fixed size measured from real captcha images so that all
+            # digits render at the same size and position regardless of how
+            # many digits are in the string.
+            font_size = KNOWN_FONT_SIZES[font_basename]
+        else:
+            # Auto-size: binary-search for the largest size where the text
+            # still fits within ~85% of the image width.
+            target_width = int(CAPTCHA_WIDTH * 0.85)
+            lo, hi = 20, 80
+            while lo < hi - 1:
+                mid = (lo + hi) // 2
+                try:
+                    font = ImageFont.truetype(font_path, mid)
+                except Exception:
+                    font = ImageFont.load_default()
+                img_tmp = Image.new("RGB", (CAPTCHA_WIDTH, CAPTCHA_HEIGHT))
+                draw_tmp = ImageDraw.Draw(img_tmp)
+                bbox = draw_tmp.textbbox((0, 0), persian_text, font=font)
+                tw = bbox[2] - bbox[0]
+                if tw < target_width:
+                    lo = mid
+                else:
+                    hi = mid
+            font_size = lo
 
     try:
         font = ImageFont.truetype(font_path, font_size)
@@ -187,7 +209,7 @@ def generate_captcha(
     text_w = bbox[2] - bbox[0]
     text_h = bbox[3] - bbox[1]
 
-    # Center the text
+    # Center the text horizontally and vertically
     x = (CAPTCHA_WIDTH - text_w) // 2 - bbox[0]
     y = (CAPTCHA_HEIGHT - text_h) // 2 - bbox[1]
 
@@ -212,6 +234,7 @@ def generate_dataset(
     n_samples: int = 10000,
     seed: int = 42,
     formats: tuple = ("jpg",),
+    font_path: Optional[str | Path] = None,
 ) -> Path:
     """Generate a dataset of synthetic captcha images for training.
 
@@ -220,6 +243,10 @@ def generate_dataset(
         n_samples: Number of samples to generate.
         seed: Random seed for reproducibility.
         formats: Image formats to save ('jpg', 'png').
+        font_path: Font file to use for every image.  If None, a random font
+            is selected for each image.  Pass ``str(MORVARID_FONT_PATH)`` (or
+            any entry from ``KNOWN_FONT_SIZES``) to produce a single-font
+            dataset with a fixed point size.
 
     Returns:
         Path to the labels CSV file.
@@ -234,13 +261,15 @@ def generate_dataset(
     random.seed(seed)
     np.random.seed(seed)
 
+    font_path_str = str(font_path) if font_path is not None else None
+
     labels_path = output_dir / "labels.csv"
     with open(labels_path, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["filename", "label"])
 
         for i in range(n_samples):
-            img, label = generate_captcha()
+            img, label = generate_captcha(font_path=font_path_str)
             fmt = random.choice(formats)
             filename = f"{i:06d}.{fmt}"
             save_path = images_dir / filename
