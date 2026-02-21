@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Model weights (large binary; regenerate with train.py)
+captcha-solver/data/model.pt
+captcha-solver/data/model_*.pt
+
+# Generated synthetic training dataset (regenerate with generate.py)
+captcha-solver/data/synthetic/
+
+# Node modules
+captcha-solver/clients/js/node_modules/
+
+# Logs / temp
+*.log
+*.tmp
+.DS_Store

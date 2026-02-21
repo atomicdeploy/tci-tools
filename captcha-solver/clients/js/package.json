@@ -1,0 +1,25 @@
+{
+  "name": "@tci-tools/captcha-solver-client",
+  "version": "1.0.0",
+  "description": "Node.js client for the TCI captcha solver API",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "require": "./index.js",
+      "import": "./index.mjs",
+      "types": "./index.d.ts"
+    }
+  },
+  "scripts": {
+    "test": "node test.js"
+  },
+  "keywords": ["tci", "captcha", "solver", "persian", "farsi"],
+  "license": "MIT",
+  "dependencies": {
+    "node-fetch": "^3.3.2"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}
